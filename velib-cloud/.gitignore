@@ -1,1 +1,5 @@
 .azure.env
+local.settings.json
+.venv
+__pycache__
+*.pyc
