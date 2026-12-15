@@ -4,3 +4,6 @@ local.settings.json
 __pycache__
 *.pyc
 .pytest_cache
+.env
+local-lake/*
+!local-lake/.gitkeep

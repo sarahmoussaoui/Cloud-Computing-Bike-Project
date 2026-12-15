@@ -1,0 +1,130 @@
+# Pile Docker : PostgreSQL + Airflow (LocalExecutor). La même sert en local et sur la VM.
+# La collecte, elle, tourne dans Azure Functions : elle ne dépend pas de cette pile.
+#
+# Services :
+#   postgres               la base (deux bases : airflow = métadonnées, velib = données)
+#   airflow-init           prépare la base Airflow et crée le compte admin, puis s'arrête
+#   airflow-apiserver      interface web d'Airflow et API utilisée par les tâches
+#   airflow-dag-processor  lit les fichiers de pipeline/dags
+#   airflow-scheduler      planifie et exécute les tâches (c'est lui qui charge les relevés)
+#   etl                    outil de diagnostic, lancé à la demande
+#
+#   docker compose up -d --build
+#
+# Dérivé du docker-compose officiel d'Airflow 3.4, allégé : LocalExecutor
+# (ni Redis ni worker Celery) et pas de triggerer (aucune tâche différée).
+
+x-airflow-common: &airflow-common
+  build: ./pipeline
+  image: velib-airflow:3.4.1
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:${AIRFLOW_DB_PASSWORD}@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # --- configuration de velib_etl ---
+    VELIB_DB_DSN: postgresql://velib_loader:${VELIB_LOADER_PASSWORD}@postgres:5432/velib
+    LAKE_BACKEND: ${LAKE_BACKEND:-azure}
+    DATALAKE_CONNECTION_STRING: ${DATALAKE_CONNECTION_STRING:-}
+    DATALAKE_ACCOUNT_URL: ${DATALAKE_ACCOUNT_URL:-}
+    DATALAKE_CONTAINER: ${DATALAKE_CONTAINER:-velib-raw}
+    LAKE_LOCAL_DIR: /opt/airflow/local-lake
+    LOOKBACK_DAYS: ${LOOKBACK_DAYS:-7}
+    MAX_FILES_PER_RUN: ${MAX_FILES_PER_RUN:-200}
+    RETENTION_DAYS: ${RETENTION_DAYS:-45}
+  volumes:
+    - ./pipeline/dags:/opt/airflow/dags
+    - airflow-logs:/opt/airflow/logs
+    - ./local-lake:/opt/airflow/local-lake
+  user: "50000:0"
+  depends_on: &airflow-depends
+    postgres:
+      condition: service_healthy
+    airflow-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      VELIB_LOADER_PASSWORD: ${VELIB_LOADER_PASSWORD}
+      VELIB_WEB_PASSWORD: ${VELIB_WEB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/schema.sql:/schema/schema.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"        # joignable depuis la VM seulement (psql, tunnel SSH)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d velib"]
+      interval: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    command: version
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:${AIRFLOW_UI_PORT:-8080}:8080"   # interface Airflow ; port local modifiable dans .env
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+
+  # LE traitement qui charge les relevés en base : c'est lui qu'on arrête et
+  # qu'on relance pour démontrer la reprise sur erreur.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      <<: *airflow-depends
+      airflow-apiserver:
+        condition: service_healthy
+
+  # Outil de diagnostic, lancé à la demande :
+  #   docker compose run --rm etl backlog
+  etl:
+    <<: *airflow-common
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "velib_etl"]
+    working_dir: /opt/airflow/dags
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  postgres-data:
+  airflow-logs:
