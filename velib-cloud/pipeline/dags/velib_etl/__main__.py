@@ -1,5 +1,8 @@
 """Outils en ligne de commande (diagnostic et développement local).
 
+Ce fichier est exécuté quand on lance le paquet avec `python -m velib_etl`.
+En fonctionnement normal c'est Airflow qui déclenche le chargement, pas cette commande.
+
     python -m velib_etl backlog     # fichiers archivés / en attente (lecture seule)
     python -m velib_etl run-once    # une passe complète, comme le DAG (dev local)
 """

@@ -10,6 +10,18 @@ renseigné et que la station peut louer (is_renting = 1).
 On ne recalcule que les heures touchées par les fichiers nouvellement chargés.
 L'heure vient de l'horodatage de collecte du fichier : un relevé tardif ou rejoué
 corrige donc l'heure où il a été collecté, pas l'heure où il a été chargé.
+
+Contenu :
+    _RECOMPUTE                 la requête SQL qui calcule les indicateurs d'une liste d'heures
+    recompute_touched_hours()  recalcule les heures touchées par les nouveaux fichiers
+    purge_old_minutes()        supprime le détail à la minute trop ancien
+
+Colonnes produites dans station_hourly, pour une station et une heure :
+    observed_minutes  minutes où un relevé existe
+    usable_minutes    minutes exploitables (c'est la couverture, sur 60)
+    zero_minutes      minutes exploitables où il y avait zéro vélo
+    zero_rate         zero_minutes / usable_minutes  (NULL si aucune minute exploitable)
+    avg_bikes         moyenne des vélos sur les minutes exploitables (NULL de même)
 """
 from __future__ import annotations
 
@@ -36,6 +48,16 @@ GROUP BY m.station_id, h.hour_ts
 
 
 def recompute_touched_hours(conn) -> dict:
+    """Recalcule les indicateurs des heures concernées par les fichiers nouvellement chargés.
+
+    Étapes, toutes dans UNE transaction :
+      1. prendre les fichiers chargés dont le drapeau `aggregated` est faux ;
+      2. en déduire la liste des heures de collecte concernées ;
+      3. supprimer puis recalculer ces heures dans station_hourly ;
+      4. passer le drapeau à vrai.
+    Si le programme s'arrête en cours de route, rien n'est validé : le drapeau reste
+    faux et l'exécution suivante refait le calcul.
+    """
     with conn, conn.cursor() as cur:  # tout ou rien
         cur.execute(
             """SELECT blob_name, date_trunc('hour', collected_at, 'UTC')

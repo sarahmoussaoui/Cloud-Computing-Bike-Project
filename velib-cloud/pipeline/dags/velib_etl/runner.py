@@ -1,4 +1,14 @@
-"""Points d'entrée appelés par les tâches Airflow et par la ligne de commande."""
+"""Points d'entrée : les fonctions que l'on appelle « de l'extérieur ».
+
+Chaque fonction fait le travail complet d'une étape : lire la configuration, ouvrir
+la connexion, appeler le module concerné, refermer. Les tâches Airflow et la ligne de
+commande (__main__.py) n'ont ainsi qu'une ligne à écrire.
+
+    run_load(feed)    charge les fichiers en attente d'un flux
+    run_indicators()  recalcule les indicateurs horaires
+    run_purge()       purge le détail à la minute trop ancien
+    backlog()         état de la file d'attente (lecture seule, pour le diagnostic)
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -10,6 +20,10 @@ from .lake import get_lake
 
 
 def run_load(feed: str) -> dict:
+    """Charge les fichiers en attente du flux (station_status ou station_information).
+
+    Si un autre chargement du même flux est déjà en cours, ne fait rien et le signale.
+    """
     settings = get_settings()
     with connect(settings) as conn:
         if not try_loader_lock(conn, feed):
@@ -18,19 +32,26 @@ def run_load(feed: str) -> dict:
 
 
 def run_indicators() -> dict:
+    """Recalcule les indicateurs des heures touchées par les derniers chargements."""
     settings = get_settings()
     with connect(settings) as conn:
         return indicators.recompute_touched_hours(conn)
 
 
 def run_purge() -> int:
+    """Supprime les relevés à la minute plus vieux que RETENTION_DAYS ; renvoie le nombre de lignes."""
     settings = get_settings()
     with connect(settings) as conn:
         return indicators.purge_old_minutes(conn, settings.retention_days)
 
 
 def backlog() -> list[dict]:
-    """État de la file : archivé dans le lake / déjà chargé / en attente."""
+    """État de la file d'attente, par flux. Ne modifie rien.
+
+    Pour chaque flux : nombre de fichiers archivés vus, nombre en attente, plus ancien
+    fichier en attente, et heure de collecte du dernier fichier chargé. Sert à suivre
+    une reprise sur erreur : « pending » monte pendant la coupure puis retombe à 0.
+    """
     settings = get_settings()
     lake = get_lake(settings)
     today = dt.datetime.now(dt.timezone.utc).date()

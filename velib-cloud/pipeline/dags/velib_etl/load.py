@@ -11,6 +11,22 @@ La différence est la file d'attente. Un fichier et sa ligne de manifeste sont
 écrits dans LA MÊME transaction : après un arrêt brutal, un fichier est soit
 entièrement chargé et inscrit, soit absent de la base et donc encore en attente.
 Rien à redéposer, rien à relancer à la main.
+
+Contenu du fichier
+------------------
+Requêtes SQL (constantes) :
+    _INSERT_STATUS    insère les relevés ; en cas de doublon (station, minute) garde le plus récent
+    _UPSERT_STATION   insère ou met à jour une station du référentiel
+    _INSERT_MANIFEST  inscrit un fichier dans ingested_file (sans effet s'il y est déjà)
+
+Fonctions :
+    list_archived()  fichiers présents dans le lake
+    list_pending()   fichiers présents dans le lake mais absents du manifeste = file d'attente
+    _load_one()      charge UN fichier, dans une transaction
+    load_pending()   charge un lot de fichiers en attente et renvoie un bilan chiffré
+
+« Idempotent » : charger deux fois le même fichier donne le même résultat qu'une seule
+fois. C'est ce qui rend une relance sans danger.
 """
 from __future__ import annotations
 
@@ -78,6 +94,7 @@ ON CONFLICT (blob_name) DO NOTHING
 
 
 def list_archived(lake: Lake, feed: str, today: dt.date, lookback_days: int) -> list[str]:
+    """Noms des fichiers .json / .json.gz du flux, dans les dossiers à inspecter (triés)."""
     names: set[str] = set()
     for prefix in candidate_prefixes(feed, today, lookback_days):
         names.update(n for n in lake.list_names(prefix) if n.endswith((".json", ".json.gz")))
@@ -85,7 +102,12 @@ def list_archived(lake: Lake, feed: str, today: dt.date, lookback_days: int) -> 
 
 
 def list_pending(conn, lake: Lake, feed: str, today: dt.date, lookback_days: int) -> tuple[list[str], int]:
-    """(fichiers en attente triés par heure de collecte, nombre de fichiers archivés vus)."""
+    """Calcule la file d'attente : fichiers archivés qui ne sont pas dans ingested_file.
+
+    Renvoie (fichiers en attente, nombre de fichiers archivés vus). Les fichiers en
+    attente sont triés sur leur nom, qui contient l'horodatage : on charge donc dans
+    l'ordre de collecte.
+    """
     archived = list_archived(lake, feed, today, lookback_days)
     with conn.cursor() as cur:
         cur.execute("SELECT blob_name FROM ingested_file WHERE blob_name = ANY(%s)", (archived,))
@@ -97,6 +119,15 @@ def list_pending(conn, lake: Lake, feed: str, today: dt.date, lookback_days: int
 
 
 def _load_one(conn, lake: Lake, feed: str, name: str) -> tuple[str, int]:
+    """Charge un fichier. Renvoie ("loaded" ou "rejected", nombre de lignes).
+
+    Trois issues possibles :
+      * erreur technique (réseau, base)  -> l'exception remonte, rien n'est inscrit,
+                                            le fichier sera retenté à la prochaine exécution ;
+      * fichier inexploitable            -> inscrit au manifeste avec le statut "rejected" ;
+      * fichier valide                   -> ses lignes ET sa ligne de manifeste sont validées
+                                            ensemble (`with conn` = une transaction).
+    """
     data = lake.read(name)  # une erreur réseau remonte : le fichier reste en attente
     try:
         doc = decode(data)
@@ -125,6 +156,12 @@ def _load_one(conn, lake: Lake, feed: str, name: str) -> tuple[str, int]:
 
 
 def load_pending(conn, lake: Lake, settings: Settings, feed: str, now: dt.datetime | None = None) -> dict:
+    """Charge au plus `max_files_per_run` fichiers en attente et renvoie un bilan.
+
+    Le plafond borne la durée d'une exécution : après une longue interruption,
+    l'arriéré est vidé en plusieurs passages. `remaining` indique ce qu'il reste.
+    `now` n'est fourni que par les tests, pour figer la date du jour.
+    """
     now = now or dt.datetime.now(UTC)
     pending, archived = list_pending(conn, lake, feed, now.date(), settings.lookback_days)
     batch = pending[: settings.max_files_per_run]

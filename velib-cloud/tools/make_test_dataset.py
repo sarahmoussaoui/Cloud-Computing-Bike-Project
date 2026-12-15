@@ -40,6 +40,7 @@ STATIONS = {
 
 
 def _station(station_id: int, bikes, renting: int, reported: dt.datetime) -> dict:
+    """Une station telle qu'elle apparaît dans station_status.json (mêmes champs que Vélib')."""
     return {
         "station_id": station_id,
         "stationCode": str(station_id),
@@ -56,6 +57,16 @@ def _station(station_id: int, bikes, renting: int, reported: dt.datetime) -> dic
 
 
 def status_doc(minute: int, collected_at: dt.datetime, witness_bikes: int = 5) -> dict:
+    """Fausse réponse station_status.json pour une minute donnée de l'heure simulée.
+
+    Chaque station illustre une règle :
+        1001  toujours ouverte, toujours `witness_bikes` vélos (témoin)
+        1002  à zéro vélo de la minute 10 à la minute 24
+        1003  toujours fermée à la location (is_renting = 0)
+        1004  ouverte les 12 premières minutes seulement, à zéro les 3 premières
+        1006  nombre de vélos absent de la minute 40 à la minute 49
+    La station 1005 n'y figure jamais : elle n'existe que dans le référentiel.
+    """
     stations = [
         _station(1001, witness_bikes, 1, collected_at),
         _station(1002, 0 if 10 <= minute <= 24 else 4, 1, collected_at),
@@ -67,20 +78,27 @@ def status_doc(minute: int, collected_at: dt.datetime, witness_bikes: int = 5) -
 
 
 def _name(feed: str, ts: dt.datetime) -> str:
+    """Nom de fichier selon la convention du lake (l'horodatage de collecte est dans le nom)."""
     return f"{feed}/dt={ts:%Y-%m-%d}/hr={ts:%H}/{feed}_{ts:%Y%m%dT%H%M%SZ}.json.gz"
 
 
 def _write(root: Path, name: str, payload: bytes) -> None:
+    """Écrit un fichier sous <root>/replay/, la zone toujours inspectée par le chargeur."""
     path = root / "replay" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
 
 
 def _gz(doc: dict) -> bytes:
+    """Document Python -> JSON compressé en gzip, comme le fait la collecte."""
     return gzip.compress(json.dumps(doc).encode())
 
 
 def build(root: Path, include_late: bool = False) -> None:
+    """Écrit le jeu complet : 1 fichier de référentiel, 58 relevés, 1 doublon, 1 fichier corrompu.
+
+    Les minutes 37 (manquante) et 52 (relevé tardif) ne sont pas écrites ici.
+    """
     info_ts = HOUR - dt.timedelta(minutes=15)
     info = {"lastUpdatedOther": int(info_ts.timestamp()), "ttl": 3600, "data": {"stations": [
         {"station_id": sid, "stationCode": str(sid), "name": name, "lat": lat, "lon": lon, "capacity": 25}

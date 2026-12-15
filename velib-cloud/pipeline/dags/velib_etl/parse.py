@@ -1,4 +1,26 @@
-"""Décodage des fichiers bruts GBFS. Aucune dépendance externe : testable seul."""
+"""Lecture d'un fichier brut : des octets archivés vers des lignes prêtes à insérer.
+
+C'est la seule transformation faite AVANT le chargement, et elle est volontairement
+minimale : décompresser, lire le JSON, aplatir (une ligne par station), typer les
+valeurs et retrouver l'horodatage de collecte. Les règles métier (minute exploitable,
+taux, moyenne) sont appliquées plus tard, en SQL (voir indicators.py).
+
+Ce module ne touche ni à la base ni à Azure et n'utilise que la bibliothèque standard :
+il se teste seul (pipeline/tests/test_parse.py).
+
+Fonctions principales :
+    decode()             octets (gzip ou non) -> document JSON
+    collected_at_of()    horodatage de collecte d'origine, lu dans le nom du fichier
+    parse_status()       station_status.json      -> lignes de relevés
+    parse_information()  station_information.json -> lignes du référentiel des stations
+    feed_last_updated()  horodatage global fourni par Vélib' (lastUpdatedOther)
+
+Fonctions utilitaires (préfixe _) :
+    _to_dt, _to_int, _bike_types, _stations
+
+RejectedFile : erreur levée quand un fichier est inexploitable. Le chargeur l'attrape
+et inscrit le fichier comme « rejeté » au lieu de s'arrêter.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -17,6 +39,11 @@ class RejectedFile(Exception):
 
 
 def decode(data: bytes) -> Any:
+    """Octets du fichier -> document JSON (dict Python).
+
+    Les deux premiers octets 1f 8b sont la signature gzip : on décompresse si besoin,
+    ce qui permet d'accepter aussi bien des .json.gz que des .json.
+    """
     try:
         if data[:2] == b"\x1f\x8b":
             data = gzip.decompress(data)
@@ -57,6 +84,7 @@ def collected_at_of(name: str, doc: Any = None) -> dt.datetime:
 
 
 def _to_int(value: Any) -> int | None:
+    """Conversion prudente en entier : None si la valeur est absente ou non numérique."""
     if value is None or value == "":
         return None
     if isinstance(value, bool):
@@ -68,6 +96,11 @@ def _to_int(value: Any) -> int | None:
 
 
 def _stations(doc: Any) -> list[dict]:
+    """Renvoie la liste data.stations du document, ou rejette le fichier si elle manque.
+
+    Accepte aussi un document « enveloppé » (le GBFS rangé sous une clé payload/body/response),
+    au cas où un jeu rejouable serait fourni sous cette forme.
+    """
     payload = doc
     for key in ("payload", "body", "response"):  # enveloppe éventuelle autour du GBFS
         if isinstance(payload, dict) and "data" not in payload and isinstance(payload.get(key), dict):
@@ -82,6 +115,7 @@ def _stations(doc: Any) -> list[dict]:
 
 
 def feed_last_updated(doc: Any) -> dt.datetime | None:
+    """Horodatage de la réponse fourni par Vélib' (lastUpdatedOther), s'il existe."""
     if not isinstance(doc, dict):
         return None
     return _to_dt(doc.get("lastUpdatedOther") or doc.get("last_updated"))
@@ -135,6 +169,11 @@ def parse_status(doc: Any, collected_at: dt.datetime) -> list[tuple]:
 
 
 def parse_information(doc: Any) -> list[tuple]:
+    """station_information.json -> une ligne par station (identifiant, code, nom, lat, lon, capacité).
+
+    Une station sans identifiant ou sans coordonnées valides est ignorée : on ne
+    pourrait pas la placer sur la carte.
+    """
     rows: dict[int, tuple] = {}
     for st in _stations(doc):
         station_id = _to_int(st.get("station_id"))

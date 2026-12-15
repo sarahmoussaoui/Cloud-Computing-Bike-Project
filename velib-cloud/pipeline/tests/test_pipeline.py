@@ -1,4 +1,18 @@
-"""Test de bout en bout sur une vraie base PostgreSQL (TEST_DB_DSN), lake local.
+"""Tests de bout en bout : lake local -> chargement -> indicateurs, sur un vrai PostgreSQL.
+
+Principe : on fabrique un petit lake dont on connaît les bonnes réponses
+(tools/make_test_dataset.py), on fait tourner le vrai code dessus, puis on compare
+le contenu de la base aux valeurs attendues.
+
+    test_indicators_resume_late_reading_and_idempotence
+        chargement en deux passages, valeurs des indicateurs (dont l'exemple du sujet :
+        12 minutes exploitables, 3 à zéro -> 25 %), relance sans effet, relevé tardif
+        qui corrige son heure de collecte, doublon dans une minute, états de la carte.
+    test_crash_between_load_and_indicators_is_recovered
+        arrêt simulé entre le chargement et le calcul : le passage suivant rattrape.
+
+Les tests sont ignorés si la variable TEST_DB_DSN n'est pas définie. Attention : ils
+suppriment et recréent les tables, à lancer sur une base jetable uniquement.
 
     TEST_DB_DSN=postgresql://user:pwd@localhost/velib_test pytest pipeline/tests
 """
@@ -23,6 +37,7 @@ NOW = dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.timezone.utc)
 
 @pytest.fixture()
 def conn():
+    """Connexion à une base remise à neuf : tables supprimées puis recréées depuis db/schema.sql."""
     connection = psycopg2.connect(DSN, options="-c timezone=UTC")
     with connection, connection.cursor() as cur:
         cur.execute("DROP VIEW IF EXISTS station_latest; DROP TABLE IF EXISTS "
@@ -33,12 +48,14 @@ def conn():
 
 
 def settings(root, max_files=200):
+    """Paramètres de test : lake local dans `root`, fenêtre de recherche d'un jour."""
     return Settings(db_dsn=DSN, lake_backend="local", lake_connection_string=None,
                     lake_account_url=None, lake_container="", lake_local_dir=str(root),
                     lookback_days=1, max_files_per_run=max_files, retention_days=0)
 
 
 def run_all(conn, root, max_files=200):
+    """Un passage complet, comme le fera le DAG : référentiel, relevés, puis indicateurs."""
     cfg, lake = settings(root, max_files), LocalLake(root)
     info = load.load_pending(conn, lake, cfg, "station_information", NOW)
     status = load.load_pending(conn, lake, cfg, "station_status", NOW)
@@ -46,6 +63,7 @@ def run_all(conn, root, max_files=200):
 
 
 def hourly(conn):
+    """Contenu de station_hourly sous la forme {station_id: (exploitables, à zéro, taux, moyenne, heure)}."""
     with conn.cursor() as cur:
         cur.execute("SELECT station_id, usable_minutes, zero_minutes, zero_rate, avg_bikes, hour_ts "
                     "FROM station_hourly")

@@ -1,5 +1,28 @@
--- Schéma de la base « velib ». Toutes les dates sont en timestamptz (UTC en base,
--- conversion en heure de Paris à l'affichage).
+-- =============================================================================
+-- Schéma de la base « velib » (PostgreSQL)
+-- =============================================================================
+-- Ce fichier crée toutes les tables de données du projet. Il peut être rejoué sans
+-- risque : chaque objet est créé avec IF NOT EXISTS / OR REPLACE.
+--
+-- Vue d'ensemble :
+--   ingested_file          manifeste : un fichier du data lake par ligne (chargé ou rejeté)
+--   station                référentiel des stations (nom, coordonnées)
+--   station_status_minute  relevés : une ligne par station et par minute de collecte
+--   station_hourly         indicateurs : une ligne par station et par heure
+--   station_latest (vue)   dernier relevé chargé de chaque station, pour la carte
+--
+-- Qui écrit quoi :
+--   load.py        -> ingested_file, station, station_status_minute
+--   indicators.py  -> station_hourly (et le drapeau ingested_file.aggregated)
+--   l'application  -> lecture seule
+--
+-- Deux horodatages à ne pas confondre :
+--   collected_at   instant où NOUS avons interrogé l'API (vient du nom du fichier)
+--   last_reported  instant de dernière mise à jour annoncé par Vélib' pour la station
+--
+-- Toutes les dates sont en timestamptz : stockées en UTC, converties en heure de
+-- Paris à l'affichage.
+-- =============================================================================
 
 -- Manifeste : un fichier du data lake = une ligne. C'est lui qui rend le
 -- chargement idempotent et qui permet la reprise automatique.

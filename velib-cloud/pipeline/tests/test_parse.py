@@ -1,3 +1,14 @@
+"""Tests unitaires de velib_etl/parse.py : aucun besoin de base de données ni d'Azure.
+
+Chaque test vérifie une règle de lecture des fichiers bruts :
+    test_collected_at_comes_from_the_file_name           l'horodatage de collecte vient du nom
+    test_collected_at_falls_back_to_document_then_rejects  sinon du JSON, sinon le fichier est rejeté
+    test_decode_handles_gzip_plain_and_garbage           gzip, JSON simple et contenu illisible
+    test_parse_status_real_velib_shape                   format réel de Vélib', valeurs absentes
+    test_unexpected_structure_is_rejected                structure inattendue -> rejet
+
+Lancer : pytest pipeline/tests/test_parse.py
+"""
 import datetime as dt
 import gzip
 import json
