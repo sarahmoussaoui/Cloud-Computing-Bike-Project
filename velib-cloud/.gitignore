@@ -7,3 +7,5 @@ __pycache__
 .env
 local-lake/*
 !local-lake/.gitkeep
+node_modules
+.next

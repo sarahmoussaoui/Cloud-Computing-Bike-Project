@@ -1,4 +1,4 @@
-# Pile Docker : PostgreSQL + Airflow (LocalExecutor). La même sert en local et sur la VM.
+# Pile Docker : PostgreSQL + Airflow (LocalExecutor) + application web. La même sert en local et sur la VM.
 # La collecte, elle, tourne dans Azure Functions : elle ne dépend pas de cette pile.
 #
 # Services :
@@ -7,6 +7,7 @@
 #   airflow-apiserver      interface web d'Airflow et API utilisée par les tâches
 #   airflow-dag-processor  lit les fichiers de pipeline/dags
 #   airflow-scheduler      planifie et exécute les tâches (c'est lui qui charge les relevés)
+#   web                    la carte (Next.js), seul service exposé au public
 #   etl                    outil de diagnostic, lancé à la demande
 #
 #   docker compose up -d --build
@@ -112,6 +113,19 @@ services:
       <<: *airflow-depends
       airflow-apiserver:
         condition: service_healthy
+
+  # Application web (carte). Elle ne lit que PostgreSQL, avec le rôle en lecture seule velib_web.
+  web:
+    build: ./web
+    image: velib-web:1.0
+    environment:
+      DATABASE_URL: postgresql://velib_web:${VELIB_WEB_PASSWORD}@postgres:5432/velib
+    ports:
+      - "${WEB_PORT:-80}:3000"       # port public de la carte ; modifiable dans .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
   # Outil de diagnostic, lancé à la demande :
   #   docker compose run --rm etl backlog
