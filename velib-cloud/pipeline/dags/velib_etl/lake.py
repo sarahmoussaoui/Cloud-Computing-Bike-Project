@@ -25,6 +25,7 @@ Contenu :
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from pathlib import Path
 from typing import Iterable, Protocol
 
@@ -47,6 +48,10 @@ class AzureLake:
 
     def __init__(self, settings: Settings):
         from azure.storage.blob import BlobServiceClient
+
+        # Le SDK Azure journalise chaque requête HTTP au niveau INFO (des dizaines de lignes
+        # par exécution) : on ne garde que ses avertissements et ses erreurs.
+        logging.getLogger("azure").setLevel(logging.WARNING)
 
         if settings.lake_connection_string:
             service = BlobServiceClient.from_connection_string(settings.lake_connection_string)
