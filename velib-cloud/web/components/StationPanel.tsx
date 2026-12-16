@@ -98,14 +98,19 @@ export default function StationPanel({ station }: { station: Station | null }) {
           </thead>
           <tbody>
             {hours.map((h) => {
-              const isCurrent = new Date(h.hour_ts).getTime() === currentHour.getTime();
+              const hourTime = new Date(h.hour_ts).getTime();
+              const isCurrent = hourTime === currentHour.getTime();
+              // Heure pas encore commencée : rien à mesurer, ce n'est pas un manque de données.
+              const isFuture = hourTime > currentHour.getTime();
               return (
                 <tr key={h.hour_ts} className={isCurrent ? "current" : undefined}>
                   <th scope="row">
                     {formatHour(h.hour_ts)}
                     {isCurrent && <span className="tag">en cours</span>}
                   </th>
-                  {h.usable_minutes === 0 || h.zero_rate === null || h.avg_bikes === null ? (
+                  {isFuture ? (
+                    <td colSpan={2} className="insufficient">à venir</td>
+                  ) : h.usable_minutes === 0 || h.zero_rate === null || h.avg_bikes === null ? (
                     <td colSpan={2} className="insufficient">données insuffisantes</td>
                   ) : (
                     <>
@@ -118,8 +123,8 @@ export default function StationPanel({ station }: { station: Station | null }) {
                       <td>{formatNumber(h.avg_bikes)}</td>
                     </>
                   )}
-                  <td className={h.usable_minutes < 60 && !isCurrent ? "coverage-partial" : undefined}>
-                    {h.usable_minutes}/60
+                  <td className={h.usable_minutes < 60 && !isCurrent && !isFuture ? "coverage-partial" : undefined}>
+                    {isFuture ? "—" : `${h.usable_minutes}/60`}
                   </td>
                 </tr>
               );
