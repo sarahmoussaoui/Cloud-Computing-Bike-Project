@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" font-family="system-ui, 'Segoe UI', Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect width="980" height="560" fill="#ffffff"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#111827">Architecture — Vélib' station map (Data Engineer path)</text>
+
+  <!-- Source -->
+  <rect x="24" y="92" width="170" height="86" rx="8" fill="#f3f4f6" stroke="#6b7280"/>
+  <text x="109" y="120" text-anchor="middle" font-weight="700" fill="#111827">Vélib' API (GBFS)</text>
+  <text x="109" y="140" text-anchor="middle" fill="#374151">station_status.json</text>
+  <text x="109" y="158" text-anchor="middle" fill="#374151">station_information.json</text>
+
+  <!-- Azure serverless -->
+  <rect x="236" y="56" width="476" height="172" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-dasharray="6 4"/>
+  <text x="250" y="78" font-weight="700" fill="#1d4ed8">Azure managed services — France Central (always on, independent of the VM)</text>
+
+  <rect x="256" y="96" width="196" height="108" rx="8" fill="#ffffff" stroke="#1d4ed8"/>
+  <text x="354" y="120" text-anchor="middle" font-weight="700" fill="#111827">Azure Functions</text>
+  <text x="354" y="140" text-anchor="middle" fill="#374151">Timer trigger, HTTPS GET</text>
+  <text x="354" y="158" text-anchor="middle" fill="#374151">status: every minute</text>
+  <text x="354" y="176" text-anchor="middle" fill="#374151">information: every 15 min</text>
+  <text x="354" y="194" text-anchor="middle" fill="#6b7280" font-size="12">1. COLLECTION</text>
+
+  <rect x="496" y="96" width="196" height="108" rx="8" fill="#ffffff" stroke="#1d4ed8"/>
+  <text x="594" y="120" text-anchor="middle" font-weight="700" fill="#111827">Blob Storage</text>
+  <text x="594" y="140" text-anchor="middle" fill="#374151">container velib-raw</text>
+  <text x="594" y="158" text-anchor="middle" fill="#374151">raw response .json.gz</text>
+  <text x="594" y="176" text-anchor="middle" fill="#374151">name = collection timestamp</text>
+  <text x="594" y="194" text-anchor="middle" fill="#6b7280" font-size="12">2. ARCHIVE (data lake)</text>
+
+  <!-- VM -->
+  <rect x="24" y="270" width="688" height="262" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-dasharray="6 4"/>
+  <text x="38" y="292" font-weight="700" fill="#15803d">Azure Linux VM — Sweden Central (Ubuntu, Docker Compose)</text>
+
+  <rect x="44" y="312" width="200" height="130" rx="8" fill="#ffffff" stroke="#15803d"/>
+  <text x="144" y="336" text-anchor="middle" font-weight="700" fill="#111827">Next.js + Leaflet</text>
+  <text x="144" y="356" text-anchor="middle" fill="#374151">map, station states</text>
+  <text x="144" y="374" text-anchor="middle" fill="#374151">indicators and coverage</text>
+  <text x="144" y="392" text-anchor="middle" fill="#374151">/api routes (read-only)</text>
+  <text x="144" y="428" text-anchor="middle" fill="#6b7280" font-size="12">5. PRESENTATION — port 80</text>
+
+  <rect x="284" y="312" width="180" height="130" rx="8" fill="#ffffff" stroke="#15803d"/>
+  <text x="374" y="336" text-anchor="middle" font-weight="700" fill="#111827">PostgreSQL</text>
+  <text x="374" y="356" text-anchor="middle" fill="#374151">station</text>
+  <text x="374" y="374" text-anchor="middle" fill="#374151">station_status_minute</text>
+  <text x="374" y="392" text-anchor="middle" fill="#374151">station_hourly</text>
+  <text x="374" y="410" text-anchor="middle" fill="#374151">ingested_file (manifest)</text>
+  <text x="374" y="430" text-anchor="middle" fill="#6b7280" font-size="12">database "velib"</text>
+
+  <rect x="504" y="312" width="188" height="130" rx="8" fill="#ffffff" stroke="#15803d"/>
+  <text x="598" y="336" text-anchor="middle" font-weight="700" fill="#111827">Airflow — DAG velib_load</text>
+  <text x="598" y="356" text-anchor="middle" fill="#374151">every minute:</text>
+  <text x="598" y="374" text-anchor="middle" fill="#374151">lake files − manifest</text>
+  <text x="598" y="392" text-anchor="middle" fill="#374151">= queue to load</text>
+  <text x="598" y="410" text-anchor="middle" fill="#374151">then hourly indicators</text>
+  <text x="598" y="430" text-anchor="middle" fill="#6b7280" font-size="12">3. LOAD · 4. COMPUTE</text>
+
+  <text x="44" y="476" fill="#374151">Recovery: if the loader stops, collection keeps archiving. When it comes back, the loader finds the pending</text>
+  <text x="44" y="494" fill="#374151">files on its own (lake − manifest) and attaches each reading to its collection hour.</text>
+  <text x="44" y="516" fill="#6b7280" font-size="12">Airflow UI (8080) and PostgreSQL (5432): local only, reached through an SSH tunnel.</text>
+
+  <!-- User -->
+  <rect x="756" y="312" width="200" height="130" rx="8" fill="#f3f4f6" stroke="#6b7280"/>
+  <text x="856" y="352" text-anchor="middle" font-weight="700" fill="#111827">Operator</text>
+  <text x="856" y="374" text-anchor="middle" fill="#374151">web browser</text>
+  <text x="856" y="396" text-anchor="middle" fill="#374151">Where are bikes left?</text>
+  <text x="856" y="414" text-anchor="middle" fill="#374151">Which stations run empty?</text>
+
+  <!-- Arrows -->
+  <path d="M256 135H198" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <path d="M452 150H492" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <path d="M598 312V208" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <text x="606" y="262" font-size="11" fill="#374151">lists and reads blobs</text>
+  <path d="M504 377H468" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <path d="M244 377H280" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <text x="262" y="369" text-anchor="middle" font-size="11" fill="#374151">SQL</text>
+  <path d="M756 377H716" stroke="#374151" stroke-width="1.6" fill="none"/>
+  <path d="M716 377V460H144V446" stroke="#374151" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <text x="736" y="369" text-anchor="middle" font-size="11" fill="#374151">HTTP</text>
+</svg>
